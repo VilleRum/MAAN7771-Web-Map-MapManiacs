@@ -1,0 +1,427 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+
+    <!-- LEAFLETT CSS -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet-control-geocoder/dist/Control.Geocoder.css" />
+    <link rel="stylesheet" href="css/L.Control.Layers.Tree.css">
+    <link rel="stylesheet" href="css/qgis2web.css">
+    <link rel="stylesheet" href="css/fontawesome-all.min.css">
+    <link rel="stylesheet" href="css/leaflet.photon.css">
+    <link rel="stylesheet" href="css/L.Control.BetterScale.css">
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="" />
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/intro.js/8.3.2/introjs.min.css" rel="stylesheet">
+    <title>Health care centres’ temporal accessibility in Varsinais-Suomi and Satakunta</title>
+
+    <style>
+      /* General styling that makes map cover the whole extent of browser window */
+      html, body, #map {
+          width: 100%;
+          height: 100%;
+          padding: 0;
+          margin: 0;
+      }
+
+      /* Value (hour) under the slider */
+      .slider-value {
+          text-align: center;
+          font-weight: bold;
+          margin-top: 6px;
+          color: black;
+      }
+
+      /*
+      Text styling (needed for breaking links)
+      Sources: 
+      https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/Properties/overflow-wrap
+      https://www.w3schools.com/cssref/css3_pr_word-wrap.php
+      https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/Properties/white-space
+      */
+      .leaflet-popup-content {
+        word-wrap: break-word;
+        overflow-wrap: break-word;
+        white-space: normal;
+        max-width: 250px;
+      }
+
+      /* Box that contains drop down menu and slider */
+      .control-box {
+        background: white;
+        padding: 10px;
+        border-radius: 6px;
+        box-shadow: 0 0 10px rgba(0,0,0,0.3);
+        font-size: 14px;
+        line-height: 1.4em;
+      }
+
+      /* The '?' button */
+      .helpbutton {
+        background: white;
+        padding: 6px;
+        box-shadow: 0 0 10px rgba(0,0,0,0.3);
+        font-size: 14px;
+        line-height: 1.4em;
+        cursor: pointer;
+      }
+
+      /* Shadow to service points icons */
+      .icon-shadow {
+        filter: drop-shadow(0px 1px 3px rgba(0, 0, 0, 0.5));
+      }
+    </style>
+
+</head>
+
+<body>
+    <div id="map"></div>
+
+<!-- LEAFLETT JS-->
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+<script src="js/qgis2web_expressions.js"></script>
+<script src="js/leaflet.js"></script>
+<script src="js/L.Control.Layers.Tree.min.js"></script>
+<script src="js/leaflet.rotatedMarker.js"></script>
+<script src="js/leaflet-hash.js"></script>
+<script src="js/Autolinker.min.js"></script>
+<script src="js/rbush.min.js"></script>
+<script src="js/labelgun.min.js"></script>
+<script src="js/labels.js"></script>
+<script src="js/leaflet.photon.js"></script>
+<script src="js/L.Control.BetterScale.js"></script>
+<script src="https://unpkg.com/leaflet-control-geocoder/dist/Control.Geocoder.js"></script>
+
+<!-- FUNCTIONALITIES -->
+<script>
+
+  // Map initalization | Kartan valmistelu
+  var map = L.map('map', {
+    zoomSnap: 0.25
+  })
+
+  // Set the OSM-map and add it to the map | Asetetaan OSM-taustakartta ja lisätään se näkymään
+  var osm = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      attribution: '<a href="https://github.com/qgis2web/qgis2web">qgis2web</a>, <a href="http://introjs.com/">IntroJs</a>, <a href="https://github.com/daniellsu/leaflet-betterscale">Leaflet_BetterScale</a>, <a href="https://github.com/perliedman/leaflet-control-geocoder">Leaflet_Control_Geocoder</a>, &copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors, &copy; <a href="https://www.lounaistieto.fi/">Lounaistieto</a>, &copy; <a href="https://www.maanmittauslaitos.fi//">Maanmittauslaitos</a>'
+  }).addTo(map);
+
+  // Service area pane:
+  map.createPane('serviceAreas');
+  map.getPane('serviceAreas').style.zIndex = 300; // To set it below default 400 (idea from GPT as service points were under the service areas)
+  map.getPane('serviceAreas').style.mixBlendMode = 'darken'; // This makes layer to be "transparent" and connected
+
+
+  // --------------------------------------------------
+  // TITLE (copied and modified from course excercise)
+  // --------------------------------------------------
+  var title = new L.Control({'position':'bottomleft'});
+  title.onAdd = function (map) {
+      this._div = L.DomUtil.create('div', 'info');
+      this.update();
+      return this._div;
+  };
+  title.update = function () {
+      this._div.innerHTML = '<br><h2>Julkisten terveydenhuollon yksiköiden ajallinen<br><br>saavutettavuus Varsinais-Suomessa ja Satakunnassa</h2><p>By Mapmaniacs</p>'
+  };
+  title.addTo(map);
+
+
+  // ----------------------------------------------------
+  // ABSTRACT (copied and modified from course excercise)
+  // ----------------------------------------------------
+  var abstract = new L.Control({'position':'bottomleft'});
+  abstract.onAdd = function (map) {
+      this._div = L.DomUtil.create('div',
+      'leaflet-control abstract');
+      this._div.id = 'abstract'
+          this._div.setAttribute("onmouseenter", "abstract.show()");
+          this._div.setAttribute("onmouseleave", "abstract.hide()");
+          this.hide();
+          return this._div;
+      };
+      abstract.hide = function () { // collapsed info (only i-button)
+          this._div.classList.remove("abstractUncollapsed");
+          this._div.classList.add("abstract");
+          this._div.innerHTML = 'i'
+      }
+      abstract.show = function () { // expanded info
+          this._div.classList.remove("abstract");
+          this._div.classList.add("abstractUncollapsed");
+          this._div.innerHTML = '<br><b>Yleiskuva | Overview : </b><br>🇫🇮 Kartta näyttää julkisten terveydenhuollon yksiköiden sijainnit sekä saavutettavuusalueet niiden aukioloaikoina. Aukioloajat kuvaavat normaaleja aukioloaikoja ja ne ovat kerätty vuoden 2025 lokakuussa. Jos aukioloaika päättyy ennen tasatuntia (esim. klo 15.30), sen katsotaan päättyvän seuraavan tasatunnin kohdalla. Saavutettavuusalueet ovat karkeita, eivätkä huomioi esimerkiksi mahdollisia vesiesteitä. Yhteysalusliikennettä ei ole huomioitu, mikä aiheuttaa epätarkkuutta saariston alueella.<br><br>🇬🇧 The map shows the locations of public healthcare units as well as their accessibility areas during opening hours. The opening hours represent regular operating times and were collected in October 2025. If the closing time ends before the full hour (e.g., at 3:30 p.m.), it is considered to end at the next full hour. Accessibility areas are rough and do not take into account, for example, possible water obstacles. Vessel traffic services have not been taken into account which causes inaccuracy in the archipelago.<br /><br /><b>Datalähteet | Data sources : </b><br>&copy; Lounaistieto, &copy; OpenStreetMap, &copy; Maanmittauslaitos<br><br><b>Tekijät | Authors : </b><br>Mapmaniacs - Alli Ennola, Christina Lechthaler, Inkeri Leksis, Venla Mäkipää ja Ville Rummukainen<img src="images/logos.png"><br />';
+
+    };
+    abstract.addTo(map);
+
+    // Set the global variables:
+    let geojsonData;
+    let serviceLayer;
+    let servicepointsLayer;
+
+    // --------------------------------------------------
+    // Load GeoJSON data layers | Ladataan GeoJSON-tasot
+    // --------------------------------------------------
+
+    // Add the borders layer | Lisätään hyvinvointialueiden rajat -aineisto
+    fetch('regional_borders_varsinaissuomi_satakunta.geojson') // Healthcare region borders
+      .then(r => r.json())
+      .then(regionalBorders => {
+
+      const bordersLayer = L.geoJSON(regionalBorders, {
+        style: {
+          color: 'black',
+          weight: 1,
+          fillOpacity: 0
+        }
+      }).addTo(map);
+
+    // Fit to the extent of borders | Sovitetaan ikkuna hyvinvointialuiden rajoihin
+    map.setView([61.903745, 22.303438], 7.75); // https://leafletjs.com/examples/zoom-levels/
+    map.setMaxBounds(bordersLayer.getBounds());
+    map.setMinZoom(7)
+    })
+
+    // Initialize the day and hour variables before fetching service areas:
+    // Default value (when map opens) is Monday 10:00
+    let selectedDay = "Mon";
+    let selectedHour = 10;
+
+    // Add the service areas layer | Lisätään saavutettavuusaslue-taso 
+    fetch('serviceareas.geojson')
+      .then(r => r.json())
+      .then(data => {
+        geojsonData = data;
+        updateLayer(selectedDay, selectedHour);
+      });
+
+    // Function that updates the service area layer | Funktio, joka päivittää saavutettavuusalue-tason
+    function updateLayer(selectedDay, selectedHour) {
+
+      // Remove existing servicelayer:
+      if (serviceLayer) map.removeLayer(serviceLayer);
+
+      // Define GeoJSON property keys for opening and closing hours of the selected day
+      const openField = selectedDay + "Open";
+      const closeField = selectedDay + "Close";
+
+      // Define the wanted draw order | Määritetään haluttu piirtojärjestys
+      const drawOrder = ["Clipped_convexhull_20km", "Clipped_convexhull_10km", "Clipped_convexhull_5km", "Clipped_convexhull_2km"];
+      
+      // Add empty layer group to map:
+      serviceLayer = L.layerGroup().addTo(map); 
+      const overlayLayers = {};
+
+      // Then handle layers in draw order (20km->10km->5km->2km)
+      drawOrder.forEach(layerName => {
+        // Filter features that belong to the currently processed layer:
+        const features = geojsonData.features.filter(f => f.properties.layer === layerName);
+
+        const areaLayer = L.geoJSON({type: "FeatureCollection", features}, {
+          pane: 'serviceAreas',
+          
+          // Define style by opening time:
+          style: feature => {
+            const props = feature.properties;
+
+            // Opening times:
+            const open = Number(props[openField]); // open and close fields were defined above! :)
+            const close = Number(props[closeField]);
+
+            // Check whether the service point is open at given time:
+            // (Note that we are working with service area layer that have same columns as service points!)
+            const isOpen = selectedHour >= open && selectedHour < close; // true if hour is same or bigger than opening hour and smaller than closing hour.
+
+            // Service area colors | Saavutettavuusalueiden värit
+            const colorByLayer = {
+              Clipped_convexhull_20km: '#f7a145',
+              Clipped_convexhull_10km: '#edfc47',
+              Clipped_convexhull_5km: '#8cfa82',
+              Clipped_convexhull_2km: '#1fff0a'
+            };
+
+            return {
+              weight: isOpen ? 0 : 0, // Line weight is 0 in both cases
+              fillOpacity: isOpen ? 1 : 0, // Yes: 100% opacity || No: Transparent AKA 0% opacity
+              fillColor: colorByLayer[layerName] || 'white'
+            };
+
+          }
+        });
+
+        areaLayer.addTo(serviceLayer);
+      });
+    }
+
+    // Add the service points layer | Lisätään palvelupiste-taso 
+    fetch('servicepoints.geojson')
+      .then(r => r.json())
+      .then(servicePoints => {
+
+      // Add the service points layer | Lisätään palvelupiste-taso
+      const servicepointsLayer = L.geoJSON(servicePoints, {
+        pointToLayer: (feature, latlng) => { // https://leafletjs.com/examples/geojson/ -> PointToLayer
+          // Sources:
+          // https://stackoverflow.com/questions/54894384/javascript-switch-case-w-leaflet
+          // https://www.w3schools.com/js/js_switch.asp
+          let iconUrl;
+          // Switch is more readable than if else
+          switch (feature.properties.Type) {
+            case 'sairaala': iconUrl = 'images/servicepoint_hospital.svg'; break;
+            case 'sote-piste': iconUrl = 'images/servicepoint_point.svg'; break;
+            case 'sote-keskus': iconUrl = 'images/servicepoint_centre.svg'; break;
+            case 'sote-asema': iconUrl = 'images/servicepoint_station.svg'; break;
+            case 'hybridisote-piste': iconUrl = 'images/servicepoint_hybridpoint.svg'; break;
+            default: iconUrl = 'images/servicepoint_other.svg';
+          }
+
+          // https://leafletjs.com/examples/custom-icons/
+          var myIcon = L.icon({
+            iconUrl: iconUrl,
+            iconSize: [16, 16], // Size
+            iconAnchor: [8, 8], // Center alignment
+            popupAnchor: [0, -16], // Offset of popup relative to the icon anchor (moves popup 16px up)
+            className: 'icon-shadow' // Add shadow (got from GPT)
+          });
+
+
+          // https://leafletjs.com/reference.html#marker
+          return L.marker(latlng, {icon: myIcon})
+          .bindPopup(`<h3>${feature.properties.Name}</h3>
+          <b>Kunta:</b> ${feature.properties.Municipali}<br>
+          <b>Maakunta:</b> ${feature.properties.CountyFIN}<br>
+          <b>Tyyppi:</b> ${feature.properties.Type}<br>
+          <b>Nettisivut:</b> ${feature.properties.Website}<br>
+          <b>Avoinna:</b> ${feature.properties.OpeningTim}<br>
+          `);
+        }
+      }).addTo(map);
+    });
+    
+
+    // Filter the data (Day and hour) | Filtteröi data (Päivä ja tunti)
+    const FilterControl = L.Control.extend({ // New custom control for filtration
+      onAdd: function(map) {
+        const div = L.DomUtil.create('div', 'control-box'); // https://leafletjs.com/reference.html#domutil-create
+        // Basic HTML dropdown menu and slider (+ slider value):
+        div.innerHTML = `
+          <b>Viikonpäivä:</b><br/>
+          <select id="daySelect">
+            <option value="Mon">Maanantai</option>
+            <option value="Tue">Tiistai</option>
+            <option value="Wed">Keskiviikko</option>
+            <option value="Thu">Torstai</option>
+            <option value="Fri">Perjantai</option>
+            <option value="Sat">Lauantai</option>
+            <option value="Sun">Sunnuntai</option>
+          </select>
+          <hr>
+          <b>Tunti:</b><br/>
+          <input type="range" id="timeRange" min="0" max="23" value="10" step="1">
+          <div class="slider-value" id="timeLabel">10:00</div>
+        `;
+        // Disable click propagation
+        // --> clicking these sliders won't be registered as attempt to navigate:
+        L.DomEvent.disableClickPropagation(div);
+
+        // References to HTML elements above:
+        const select = div.querySelector('#daySelect');
+        const range = div.querySelector('#timeRange');
+        const label = div.querySelector('#timeLabel');
+
+        // Handle WEEKDAY selection changes:
+        select.addEventListener('change', function() {
+          selectedDay = this.value;
+          updateLayer(selectedDay, selectedHour); // "Refresh"
+        });
+
+        // Handle HOUR selection changes:
+        range.addEventListener('input', function() { // https://codepen.io/Str4nger/pen/QKGyNa
+          selectedHour = Number(this.value);
+          label.textContent = `${this.value}:00`; // Updates the text below the slider
+          updateLayer(selectedDay, selectedHour); // "Refresh"
+        });
+
+        return div;
+      }
+    });
+    map.addControl(new FilterControl({ position: 'topright' }));
+
+    // Overlayes tree (modified from qgis2web assingment)
+    var overlaysTree = [
+        {label: '<b>Palvelupisteet</b><br /><table><tr><td style="text-align: center;"><img src="images/servicepoint_hospital.svg" /></td><td>Sairaala</td></tr><tr><td style="text-align: center;"><img src="images/servicepoint_centre.svg" /></td><td>Sote-keskus</td></tr><tr><td style="text-align: center;"><img src="images/servicepoint_station.svg" /></td><td>Sote-asema</td></tr><tr><td style="text-align: center;"><img src="images/servicepoint_point.svg" /></td><td>Sote-piste</td></tr><tr><td style="text-align: center;"><img src="images/servicepoint_hybridpoint.svg" /></td><td>Hybridisote-piste</td></tr><tr><td style="text-align: center;"><img src="images/servicepoint_other.svg" /></td><td>Muut / Ei tietoa</td></tr></table>', layer: servicepointsLayer},
+        {label: '<b>Saavutettavuusalueet</b><br /><table><tr><td style="text-align: center;"><img src="images/0_2km.png" /></td><td>0-2 km</td></tr><tr><td style="text-align: center;"><img src="images/2_5km.png" /></td><td>2-5 km</td></tr><tr><td style="text-align: center;"><img src="images/5_10km.png" /></td><td>5-10 km</td></tr><tr><td style="text-align: center;"><img src="images/10_20km.png" /></td><td>10-20 km</td></tr></table>', layer: serviceLayer},]
+    var lay = L.control.layers.tree(null, overlaysTree,{collapsed: true,});
+    lay.addTo(map);
+
+    // The '?' button (modified from qgis2web info-button)
+    var helpButton = new L.Control({'position':'bottomleft'});
+    helpButton.onAdd = function (map) {
+        this._div = L.DomUtil.create('div', 'helpbutton');
+        this._div.innerHTML = '&#10067;' // Emojis: https://www.w3schools.com/html/html_emojis.asp
+        this._div.id = 'help-button'
+            this._div.addEventListener('click', () => { // when click happens --> introFunction
+              introFunction(); // IntroJS walkthrough
+            });
+            return this._div;
+        };
+    helpButton.addTo(map);
+
+    // Search plugin:
+    new L.Control.Geocoder({position:'topleft'}).addTo(map);
+
+    // BetterScale plugin:
+    L.control.betterscale({position:'bottomright', metric:true}).addTo(map);
+
+</script>
+<!-- IDEA TO HAVE INTROJS CAME FROM BREZELN GROUP'S WORK; 
+ IMPLEMENTATION INTRODUCTIONS FROM THIS VIDEO:
+ https://www.youtube.com/watch?v=wA_YIhumn0M 
+ AND DOCS:
+ https://introjs.com/docs-->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/intro.js/8.3.2/intro.min.js"></script>
+<script>
+  // Function that starts intro.js tour:
+  function introFunction() {
+    introJs().setOptions({
+      // Emojis: https://www.w3schools.com/html/html_emojis.asp
+      steps:[{
+        intro: '<h2 style="text-align: center;">&#128640;</h2>Hei! Tämä tutoriaali esittelee karttasovelluksen keskeisimmät toiminnot.'
+      },
+      {
+        element:document.querySelector('.control-box'),
+        intro: '&#128339; Täältä voit valita tarkasteltavan viikonpäivän sekä kellonajan.',
+        position: 'bottom'
+      },
+      {
+        element:document.querySelector('.leaflet-control-layers-toggle'), // Didn't figure out the HTML ref so I found this with GPT
+        intro: 'Painamalla <span style="background-color:#dedcd9; padding:2px 6px; border-radius:6px;"><img src="css/images/layers.png" width="12" height="12" style="vertical-align:middle;"/></span> näet karttaselitteet.',
+        position: 'left'
+      },
+      {
+        element:document.querySelector('.leaflet-control-zoom'),
+        intro: '<span style="background-color:#dedcd9; padding:2px 6px; border-radius:6px;"><b>+</b></span> ja <span style="background-color:#dedcd9; padding:2px 6px; border-radius:6px;"><b>-</b></span> -painikkeilla voit säätää zoomauksen tasoa.',
+        position: 'right'
+      },
+      {
+        element:document.querySelector('.leaflet-control-geocoder'),
+        intro: '<span style="background-color:#dedcd9; padding:2px 6px; border-radius:6px;">&#128269;</span>-näppäimellä voit hakea tiettyä kohtaa kartalta.',
+        position: 'right'
+      },
+      {
+        element:document.querySelector('.abstract'),
+        intro: '<span style="background-color:#dedcd9; padding:2px 6px; border-radius:6px;"><b>i</b></span>-näppäimellä pääset katsomaan lisätietoja tästä kartasta.',
+        position: 'top'
+      },
+      {
+        intro: 'Kun klikkaat palvelupistettä kartalta (esim. <img src="images/servicepoint_hospital.svg" style="vertical-align:middle;"/>), saat lisätietoa siitä.'
+      },
+      {
+        intro: '<h1 style="text-align: center;">&#127881;</h1><br><b>Kaikki valmista!</b><br><br>Voit milloin tahansa kerrata nämä ohjeet painamalla <span style="background-color:#dedcd9; padding:2px 6px; border-radius:6px;">&#10067;</span>-näppäintä!'
+      }
+      ],
+    }).start();
+  }
+</script>
+</body>
+</html>
